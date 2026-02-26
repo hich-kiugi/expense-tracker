@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>간편 가계부</title>
+  <link rel="manifest" href="manifest.json" />
+  <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body, #root { height: 100%; overflow: hidden; }
+    body { font-family: 'Pretendard Variable', -apple-system, BlinkMacSystemFont, sans-serif; background: #0f172a; color: #e2e8f0; }
+    button { font-family: inherit; cursor: pointer; }
+    input { font-family: inherit; }
+    ::-webkit-scrollbar { width: 0; display: none; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes pop { 0% { transform: scale(0); } 50% { transform: scale(1.2); } 100% { transform: scale(1); } }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes slideUp { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes toast { 0% { opacity: 0; transform: translate(-50%, -10px); } 10% { opacity: 1; transform: translate(-50%, 0); } 90% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -10px); } }
+    .num-key:active { background: #334155 !important; transform: scale(0.95); }
+    .type-btn:active, .cat-btn:active, .pay-btn:active { transform: scale(0.97); }
+    .entry-row { animation: fadeIn 0.3s ease; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/recharts/2.10.3/Recharts.js"></script>
+  <script type="text/babel">
+    const { useState, useEffect, useCallback, useRef } = React;
+    const { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer } = Recharts;
+
+    // ============================================
+    // 🔧 이 URL을 Apps Script 배포 URL로 교체하세요!
+    // ============================================
+    const APPS_SCRIPT_URL = "";
+
+    // ============================================
+    // 데이터 설정
+    // ============================================
+    const CATEGORY_MAP = {
+      "수입": ["월급", "인센티브", "부수익"],
+      "고정지출": ["공동생활비", "영어", "핸드폰", "구독", "통신비", "교통비"],
+      "변동지출": ["식비", "교통비", "문화", "쇼핑", "교제비", "자기계발"],
+      "저축/투자": ["주식", "청년도약", "ISA", "비상금"]
+    };
+
+    const PAYMENT_METHODS = ["토스뱅크", "NH카드(신용)", "BC카드(신용)", "현금(계좌이체)"];
+
+    const TYPE_COLORS = {
+      "수입": { bg: "#10b981", text: "#fff" },
+      "고정지출": { bg: "#f59e0b", text: "#fff" },
+      "변동지출": { bg: "#ef4444", text: "#fff" },
+      "저축/투자": { bg: "#8b5cf6", text: "#fff" }
+    };
+
+    const CHART_COLORS = ["#ef4444","#f59e0b","#8b5cf6","#10b981","#3b82f6","#ec4899","#14b8a6","#f97316","#6366f1","#84cc16"];
+
+    const ICONS = {
+      "월급":"💰","인센티브":"🎯","부수익":"💵",
+      "공동생활비":"🏠","영어":"📚","핸드폰":"📱","구독":"🔄","통신비":"📡","교통비":"🚇",
+      "식비":"🍽️","문화":"🎬","쇼핑":"🛍️","교제비":"🍻","자기계발":"📖",
+      "주식":"📈","청년도약":"🏦","ISA":"💳","비상금":"🆘"
+    };
+
+    // 데모 데이터
+    const DEMO_ENTRIES = [
+      { row:22, date:"2/12", category_type:"변동지출", category:"자기계발", amount:59250, payment:"토스뱅크", memo:"도서(일리아스&오뒷세이아)" },
+      { row:21, date:"2/11", category_type:"변동지출", category:"교통비", amount:4500, payment:"토스뱅크", memo:"하동>함안 무궁화호" },
+      { row:20, date:"2/10", category_type:"변동지출", category:"식비", amount:13200, payment:"토스뱅크", memo:"점심 편의점(2일치)" },
+      { row:19, date:"2/10", category_type:"고정지출", category:"통신비", amount:82370, payment:"토스뱅크", memo:"" },
+      { row:18, date:"2/10", category_type:"변동지출", category:"식비", amount:44400, payment:"토스뱅크", memo:"인턴즈 치맥" },
+      { row:17, date:"2/9", category_type:"변동지출", category:"교통비", amount:3000, payment:"토스뱅크", memo:"발목보호대" },
+      { row:16, date:"2/9", category_type:"변동지출", category:"교통비", amount:35700, payment:"BC카드(신용)", memo:"설날 교통비" },
+      { row:15, date:"2/9", category_type:"고정지출", category:"공동생활비", amount:450000, payment:"현금(계좌이체)", memo:"" },
+      { row:14, date:"2/9", category_type:"고정지출", category:"교통비", amount:55000, payment:"BC카드(신용)", memo:"기후동행카드" },
+      { row:13, date:"2/4", category_type:"고정지출", category:"구독", amount:5500, payment:"NH카드(신용)", memo:"넷플릭스" },
+      { row:12, date:"2/1", category_type:"변동지출", category:"자기계발", amount:39900, payment:"토스뱅크", memo:"운동 짐박 월정액" },
+      { row:11, date:"1/30", category_type:"수입", category:"월급", amount:2390000, payment:"", memo:"" }
+    ];
+
+    const DEMO_SUMMARY = {
+      totalIncome:2390000, totalFixed:592870, totalVariable:199950,
+      totalSaving:0, balance:1597180, savingRate:"0.0%"
+    };
+
+    // ============================================
+    // 메인 앱
+    // ============================================
+    function App() {
+      const [tab, setTab] = useState("home");
+      const [entries, setEntries] = useState([]);
+      const [summary, setSummary] = useState(null);
+      const [loading, setLoading] = useState(false);
+      const [toast, setToast] = useState(null);
+      const [connected, setConnected] = useState(!!APPS_SCRIPT_URL);
+      const month = new Date().getMonth() + 1;
+
+      const fetchData = useCallback(async () => {
+        if (!APPS_SCRIPT_URL) { setEntries(DEMO_ENTRIES); setSummary(DEMO_SUMMARY); return; }
+        setLoading(true);
+        try {
+          const r = await fetch(APPS_SCRIPT_URL + "?action=getData&month=" + month);
+          const d = await r.json();
+          if (d.success) { setEntries(d.entries||[]); setSummary(d.summary); setConnected(true); }
+        } catch(e) { setEntries(DEMO_ENTRIES); setSummary(DEMO_SUMMARY); setConnected(false); }
+        setLoading(false);
+      }, [month]);
+
+      useEffect(() => { fetchData(); }, [fetchData]);
+
+      const showToast = (msg, type="success") => {
+        setToast({msg, type});
+        setTimeout(() => setToast(null), 2500);
+      };
+
+      const handleSave = async (form) => {
+        if (!APPS_SCRIPT_URL) {
+          const ne = { row:Date.now(), date:form.date, category_type:form.category_type, category:form.category, amount:parseInt(form.amount), payment:form.payment, memo:form.memo||"" };
+          setEntries(prev => [ne, ...prev]);
+          if (summary) {
+            const s = {...summary}; const a = ne.amount;
+            if (ne.category_type==="수입") s.totalIncome+=a;
+            else if (ne.category_type==="고정지출") s.totalFixed+=a;
+            else if (ne.category_type==="변동지출") s.totalVariable+=a;
+            else s.totalSaving+=a;
+            s.balance = s.totalIncome - s.totalFixed - s.totalVariable - s.totalSaving;
+            setSummary(s);
+          }
+          showToast("저장 완료! (데모 모드)");
+          return true;
+        }
+        try {
+          const r = await fetch(APPS_SCRIPT_URL, {
+            method:"POST", body:JSON.stringify({action:"addEntry", month, ...form})
+          });
+          const d = await r.json();
+          if (d.success) { showToast("✓ 시트에 저장 완료!"); fetchData(); return true; }
+          else showToast(d.error||"저장 실패","error");
+        } catch(e) { showToast("연결 오류","error"); }
+        return false;
+      };
+
+      const tabs = [
+        {id:"home", icon:"⌂", label:"홈"},
+        {id:"add", icon:"+", label:"입력"},
+        {id:"list", icon:"≡", label:"내역"},
+        {id:"chart", icon:"◔", label:"통계"}
+      ];
+
+      return (
+        <div style={S.wrap}>
+          {/* 상단 바 */}
+          <div style={S.topBar}>
+            <span style={{fontSize:13, fontWeight:700, letterSpacing:"0.02em"}}>{month}월 가계부</span>
+            <span style={{fontSize:10, padding:"2px 10px", borderRadius:99, background:connected?(APPS_SCRIPT_URL?"#10b981":"#3b82f6"):"#f59e0b", color:"#fff", fontWeight:600}}>
+              {connected?(APPS_SCRIPT_URL?"시트 연동":"데모 모드"):"오프라인"}
+            </span>
+          </div>
+
+          {/* 콘텐츠 */}
+          <div style={S.content}>
+            {loading && <Spinner/>}
+            {tab==="home" && <HomeTab summary={summary} entries={entries}/>}
+            {tab==="add" && <AddTab onSave={handleSave}/>}
+            {tab==="list" && <ListTab entries={entries}/>}
+            {tab==="chart" && <ChartTab entries={entries} summary={summary}/>}
+          </div>
+
+          {/* 토스트 */}
+          {toast && (
+            <div style={{position:"fixed",top:56,left:"50%",transform:"translateX(-50%)",padding:"10px 24px",borderRadius:99,background:toast.type==="error"?"#ef4444":"#10b981",color:"#fff",fontSize:13,fontWeight:600,zIndex:100,boxShadow:"0 8px 32px rgba(0,0,0,0.4)",animation:"toast 2.5s ease forwards",whiteSpace:"nowrap"}}>
+              {toast.msg}
+            </div>
+          )}
+
+          {/* 하단 탭 */}
+          <div style={S.tabBar}>
+            {tabs.map(t => (
+              <button key={t.id} onClick={() => setTab(t.id)} style={{background:"none",border:"none",display:"flex",flexDirection:"column",alignItems:"center",cursor:"pointer",padding:"4px 16px",gap:1,color:tab===t.id?(t.id==="add"?"#fff":"#10b981"):"#64748b",transition:"color 0.2s"}}>
+                {t.id==="add" ? (
+                  <span style={{fontSize:26,lineHeight:1,width:50,height:50,borderRadius:"50%",background:"linear-gradient(135deg,#10b981,#059669)",display:"flex",alignItems:"center",justifyContent:"center",color:"#fff",marginTop:-22,boxShadow:"0 4px 20px rgba(16,185,129,0.4)"}}>+</span>
+                ) : (
+                  <span style={{fontSize:20,lineHeight:1}}>{t.icon}</span>
+                )}
+                <span style={{fontSize:10,marginTop:t.id==="add"?-1:2,fontWeight:tab===t.id?700:500}}>{t.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    // ============================================
+    // 홈 탭
+    // ============================================
+    function HomeTab({summary, entries}) {
+      if (!summary) return <div style={S.empty}>데이터를 불러오는 중...</div>;
+      const spent = summary.totalFixed + summary.totalVariable;
+      const fRatio = spent>0 ? (summary.totalFixed/spent)*100 : 0;
+      const today = new Date().getMonth()+1 + "/" + new Date().getDate();
+      const todayItems = entries.filter(e => e.date===today && e.category_type!=="수입");
+      const todaySum = todayItems.reduce((s,e) => s+e.amount, 0);
+
+      return (
+        <div style={{padding:"0 2px"}}>
+          {/* 잔액 히어로 */}
+          <div style={{background:"linear-gradient(135deg,#1e293b 0%,#0f4c3a 100%)",borderRadius:20,padding:"20px 20px 16px",marginBottom:12,border:"1px solid rgba(16,185,129,0.2)",animation:"slideUp 0.4s ease"}}>
+            <div style={{fontSize:12,color:"#94a3b8",fontWeight:500,marginBottom:4}}>이번 달 남은 금액</div>
+            <div style={{fontSize:32,fontWeight:800,color:"#f8fafc",letterSpacing:"-0.02em"}}>
+              {summary.balance.toLocaleString()}<span style={{fontSize:16,fontWeight:400,color:"#94a3b8"}}>원</span>
+            </div>
+            <div style={{height:6,borderRadius:99,background:"#0f172a",marginTop:14,overflow:"hidden"}}>
+              <div style={{height:"100%",borderRadius:99,background:"linear-gradient(90deg,#10b981,#f59e0b,#ef4444)",width:Math.min((spent/(summary.totalIncome||1))*100,100)+"%",transition:"width 1s ease"}}/>
+            </div>
+            <div style={{display:"flex",justifyContent:"space-between",fontSize:11,color:"#94a3b8",marginTop:6}}>
+              <span>지출 {spent.toLocaleString()}원</span>
+              <span>수입 {summary.totalIncome.toLocaleString()}원</span>
+            </div>
+          </div>
+
+          {/* 요약 그리드 */}
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:12}}>
+            {[
+              {l:"수입",a:summary.totalIncome,c:"#10b981",i:"↓"},
+              {l:"고정지출",a:summary.totalFixed,c:"#f59e0b",i:"◆"},
+              {l:"변동지출",a:summary.totalVariable,c:"#ef4444",i:"●"},
+              {l:"저축/투자",a:summary.totalSaving,c:"#8b5cf6",i:"▲"}
+            ].map((v,i) => (
+              <div key={i} style={{background:"#1e293b",borderRadius:14,padding:"12px 14px",border:"1px solid #334155",animation:`fadeIn ${0.3+i*0.1}s ease`}}>
+                <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:6}}>
+                  <span style={{fontSize:10,color:v.c,fontWeight:700}}>{v.i}</span>
+                  <span style={{fontSize:11,color:"#94a3b8",fontWeight:500}}>{v.l}</span>
+                </div>
+                <div style={{fontSize:15,fontWeight:700,color:"#e2e8f0"}}>
+                  {v.a.toLocaleString()}<span style={{fontSize:10,color:"#64748b",fontWeight:400}}>원</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* 고정 vs 변동 */}
+          <div style={{...S.card,animation:"fadeIn 0.6s ease"}}>
+            <div style={{fontSize:12,fontWeight:600,color:"#e2e8f0",marginBottom:10}}>고정 vs 변동 지출</div>
+            <div style={{display:"flex",height:8,borderRadius:99,overflow:"hidden",background:"#0f172a"}}>
+              <div style={{width:fRatio+"%",background:"#f59e0b",transition:"width 0.8s ease"}}/>
+              <div style={{flex:1,background:"#ef4444"}}/>
+            </div>
+            <div style={{display:"flex",justifyContent:"space-between",marginTop:8,fontSize:11}}>
+              <span style={{color:"#f59e0b"}}>◆ 고정 {fRatio.toFixed(0)}%</span>
+              <span style={{color:"#ef4444"}}>● 변동 {(100-fRatio).toFixed(0)}%</span>
+            </div>
+          </div>
+
+          {/* 오늘의 지출 */}
+          <div style={{...S.card,animation:"fadeIn 0.7s ease"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+              <span style={{fontSize:12,fontWeight:600,color:"#e2e8f0"}}>오늘의 지출</span>
+              <span style={{fontSize:18,fontWeight:700,color:todaySum>0?"#ef4444":"#64748b"}}>
+                {todaySum>0 ? "-"+todaySum.toLocaleString()+"원" : "0원"}
+              </span>
+            </div>
+            {todayItems.length>0 && (
+              <div style={{marginTop:10}}>
+                {todayItems.map((e,i) => (
+                  <div key={i} style={{display:"flex",justifyContent:"space-between",padding:"4px 0",fontSize:12,color:"#94a3b8"}}>
+                    <span>{ICONS[e.category]||"·"} {e.category}</span>
+                    <span>-{e.amount.toLocaleString()}원</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // ============================================
+    // 입력 탭
+    // ============================================
+    function AddTab({onSave}) {
+      const [step, setStep] = useState("amount");
+      const [amount, setAmount] = useState("");
+      const [cType, setCType] = useState("");
+      const [cat, setCat] = useState("");
+      const [pay, setPay] = useState("토스뱅크");
+      const [memo, setMemo] = useState("");
+      const [showMemo, setShowMemo] = useState(false);
+      const [saving, setSaving] = useState(false);
+      const [saved, setSaved] = useState(false);
+      const [date, setDate] = useState(() => {
+        const n = new Date(); return (n.getMonth()+1)+"/"+n.getDate();
+      });
+
+      const numPad = v => {
+        if (v==="back") setAmount(p => p.slice(0,-1));
+        else if (v==="00") setAmount(p => p ? p+"00" : "");
+        else if (v==="000") setAmount(p => p ? p+"000" : "");
+        else setAmount(p => p.length<10 ? p+v : p);
+      };
+
+      const doSave = async () => {
+        if (!amount||!cType||!cat) return;
+        setSaving(true);
+        const ok = await onSave({date, category_type:cType, category:cat, amount, payment:pay, memo});
+        setSaving(false);
+        if (ok) {
+          setSaved(true);
+          setTimeout(() => {
+            setSaved(false); setAmount(""); setCType(""); setCat("");
+            setPay("토스뱅크"); setMemo(""); setShowMemo(false); setStep("amount");
+          }, 1200);
+        }
+      };
+
+      const reset = () => {
+        setAmount(""); setCType(""); setCat(""); setPay("토스뱅크");
+        setMemo(""); setShowMemo(false); setStep("amount");
+      };
+
+      if (saved) return (
+        <div style={{display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",height:"70vh",gap:16,animation:"pop 0.4s ease"}}>
+          <div style={{width:72,height:72,borderRadius:"50%",background:"linear-gradient(135deg,#10b981,#059669)",display:"flex",alignItems:"center",justifyContent:"center",fontSize:36,color:"#fff",boxShadow:"0 8px 32px rgba(16,185,129,0.3)"}}>✓</div>
+          <div style={{fontSize:20,fontWeight:700,color:"#10b981"}}>저장 완료!</div>
+          <div style={{fontSize:14,color:"#94a3b8"}}>{cType} · {cat} · {parseInt(amount).toLocaleString()}원</div>
+        </div>
+      );
+
+      return (
+        <div style={{display:"flex",flexDirection:"column",height:"100%"}}>
+          {/* 상단 칩 */}
+          <div style={{padding:"0 16px 8px",display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+            <button onClick={() => {const d=prompt("날짜 입력 (예: 2/15)",date); if(d) setDate(d);}} style={{background:"#1e293b",border:"1px solid #334155",borderRadius:99,padding:"4px 12px",fontSize:12,color:"#e2e8f0",cursor:"pointer"}}>
+              📅 {date}
+            </button>
+            {cType && <span style={{padding:"3px 10px",borderRadius:99,fontSize:11,fontWeight:600,background:TYPE_COLORS[cType]?.bg,color:"#fff"}}>{cType}</span>}
+            {cat && <span style={{padding:"3px 10px",borderRadius:99,fontSize:11,fontWeight:600,background:"#334155",color:"#e2e8f0"}}>{ICONS[cat]} {cat}</span>}
+            {(cType||cat||amount) && <button onClick={reset} style={{padding:"3px 10px",borderRadius:99,fontSize:11,fontWeight:600,background:"#7f1d1d",color:"#fca5a5",border:"none",cursor:"pointer"}}>✕ 초기화</button>}
+          </div>
+
+          {/* 금액 표시 */}
+          <div style={{display:"flex",alignItems:"baseline",justifyContent:"center",padding:"12px 20px",minHeight:56}}>
+            <span style={{fontSize:amount?38:18,fontWeight:700,color:amount?"#f8fafc":"#475569",transition:"all 0.2s"}}>
+              {amount ? parseInt(amount).toLocaleString() : "금액을 입력하세요"}
+            </span>
+            {amount && <span style={{fontSize:18,color:"#64748b",fontWeight:400,marginLeft:4}}>원</span>}
+          </div>
+
+          {/* 스텝별 */}
+          <div style={{flex:1,overflow:"auto",padding:"0 16px",paddingBottom:20}}>
+            {step==="amount" && (
+              <div style={{animation:"fadeIn 0.2s ease"}}>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8,padding:"0 4px"}}>
+                  {["1","2","3","4","5","6","7","8","9","00","0","back"].map(k => (
+                    <button key={k} className="num-key" onClick={() => numPad(k)} style={{background:"#1e293b",border:"none",borderRadius:14,padding:"15px 0",fontSize:k==="back"?20:24,fontWeight:600,color:k==="back"?"#ef4444":"#e2e8f0",cursor:"pointer",transition:"all 0.1s"}}>
+                      {k==="back"?"⌫":k}
+                    </button>
+                  ))}
+                </div>
+                <div style={{display:"flex",gap:8,justifyContent:"center",marginTop:10,flexWrap:"wrap"}}>
+                  {["1000","5000","10000","50000"].map(v => (
+                    <button key={v} onClick={() => setAmount(p => String((parseInt(p)||0)+parseInt(v)))} style={{background:"#334155",border:"none",borderRadius:99,padding:"7px 16px",fontSize:12,fontWeight:600,color:"#94a3b8",cursor:"pointer"}}>
+                      +{parseInt(v).toLocaleString()}
+                    </button>
+                  ))}
+                </div>
+                <button onClick={() => amount && setStep("type")} disabled={!amount} style={{width:"100%",padding:"15px",background:"linear-gradient(135deg,#10b981,#059669)",border:"none",borderRadius:14,color:"#fff",fontSize:16,fontWeight:700,cursor:"pointer",marginTop:16,opacity:amount?1:0.4,transition:"opacity 0.2s"}}>
+                  다음 →
+                </button>
+              </div>
+            )}
+
+            {step==="type" && (
+              <div style={{animation:"fadeIn 0.2s ease"}}>
+                <div style={{fontSize:14,fontWeight:700,color:"#94a3b8",marginBottom:12}}>구분 선택</div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+                  {Object.keys(CATEGORY_MAP).map(t => (
+                    <button key={t} className="type-btn" onClick={() => {setCType(t); setStep("category");}} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8,padding:18,borderRadius:14,border:"2px solid "+(TYPE_COLORS[t]?.bg||"#334155"),background:cType===t?TYPE_COLORS[t].bg:"#1e293b",color:"#e2e8f0",cursor:"pointer",transition:"all 0.2s"}}>
+                      <span style={{fontSize:24}}>{t==="수입"?"💰":t==="고정지출"?"🏷️":t==="변동지출"?"💳":"📊"}</span>
+                      <span style={{fontSize:14,fontWeight:600}}>{t}</span>
+                    </button>
+                  ))}
+                </div>
+                <button onClick={() => setStep("amount")} style={S.backBtn}>← 금액 수정</button>
+              </div>
+            )}
+
+            {step==="category" && (
+              <div style={{animation:"fadeIn 0.2s ease"}}>
+                <div style={{fontSize:14,fontWeight:700,color:"#94a3b8",marginBottom:12}}>{cType} 카테고리</div>
+                <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+                  {(CATEGORY_MAP[cType]||[]).map(c => (
+                    <button key={c} className="cat-btn" onClick={() => {setCat(c); setStep(cType==="수입"?"confirm":"payment");}} style={{display:"flex",flexDirection:"column",alignItems:"center",gap:5,padding:"14px 8px",borderRadius:12,border:"1px solid "+(cat===c?TYPE_COLORS[cType]?.bg:"#334155"),background:cat===c?TYPE_COLORS[cType]?.bg:"#1e293b",color:"#e2e8f0",cursor:"pointer",transition:"all 0.2s"}}>
+                      <span style={{fontSize:22}}>{ICONS[c]||"·"}</span>
+                      <span style={{fontSize:12,fontWeight:500}}>{c}</span>
+                    </button>
+                  ))}
+                </div>
+                <button onClick={() => setStep("type")} style={S.backBtn}>← 구분 수정</button>
+              </div>
+            )}
+
+            {step==="payment" && (
+              <div style={{animation:"fadeIn 0.2s ease"}}>
+                <div style={{fontSize:14,fontWeight:700,color:"#94a3b8",marginBottom:12}}>결제방식</div>
+                <div style={{display:"flex",flexDirection:"column",gap:8}}>
+                  {PAYMENT_METHODS.map(pm => (
+                    <button key={pm} className="pay-btn" onClick={() => {setPay(pm); setStep("confirm");}} style={{display:"flex",alignItems:"center",gap:10,padding:"15px 16px",borderRadius:12,border:"1px solid "+(pay===pm?"#14b8a6":"#334155"),background:pay===pm?"#0f766e":"#1e293b",color:"#e2e8f0",fontSize:14,fontWeight:500,cursor:"pointer",transition:"all 0.2s"}}>
+                      {pm==="토스뱅크"?"🏦":pm.includes("NH")?"🟢":pm.includes("BC")?"🔴":"💵"} {pm}
+                    </button>
+                  ))}
+                </div>
+                <button onClick={() => setStep("category")} style={S.backBtn}>← 카테고리 수정</button>
+              </div>
+            )}
+
+            {step==="confirm" && (
+              <div style={{animation:"fadeIn 0.2s ease"}}>
+                <div style={{fontSize:14,fontWeight:700,color:"#94a3b8",marginBottom:12}}>확인</div>
+                <div style={{background:"#0f172a",border:"1px solid #334155",borderRadius:16,padding:18,marginBottom:12}}>
+                  <div style={{display:"flex",justifyContent:"space-between",marginBottom:12}}>
+                    <span style={{fontSize:11,padding:"2px 10px",borderRadius:99,fontWeight:600,background:TYPE_COLORS[cType]?.bg,color:"#fff"}}>{cType}</span>
+                    <span style={{fontSize:12,color:"#94a3b8"}}>{date}</span>
+                  </div>
+                  <div style={{fontSize:14,color:"#e2e8f0",marginBottom:4}}>{ICONS[cat]} {cat}</div>
+                  <div style={{fontSize:30,fontWeight:800,color:"#f8fafc"}}>{parseInt(amount).toLocaleString()}<span style={{fontSize:14,fontWeight:400,color:"#64748b"}}>원</span></div>
+                  {pay && cType!=="수입" && <div style={{fontSize:12,color:"#64748b",marginTop:6}}>{pay}</div>}
+                </div>
+
+                <button onClick={() => setShowMemo(!showMemo)} style={{background:"none",border:"none",fontSize:13,cursor:"pointer",padding:"8px 0",width:"100%",textAlign:"left",color:showMemo?"#10b981":"#64748b"}}>
+                  {showMemo?"▾ 메모 접기":"▸ 메모 추가"}
+                </button>
+                {showMemo && <input value={memo} onChange={e => setMemo(e.target.value)} placeholder="메모를 입력하세요" style={{width:"100%",padding:"12px 14px",background:"#0f172a",border:"1px solid #334155",borderRadius:10,color:"#e2e8f0",fontSize:14,outline:"none",boxSizing:"border-box",marginBottom:4}}/>}
+
+                <button onClick={doSave} disabled={saving} style={{width:"100%",padding:"16px",background:"linear-gradient(135deg,#10b981,#059669)",border:"none",borderRadius:14,color:"#fff",fontSize:16,fontWeight:700,cursor:"pointer",marginTop:12,opacity:saving?0.6:1,boxShadow:"0 4px 20px rgba(16,185,129,0.3)",transition:"opacity 0.2s"}}>
+                  {saving?"저장 중...":"✓ 시트에 저장"}
+                </button>
+                <button onClick={() => setStep(cType==="수입"?"category":"payment")} style={S.backBtn}>← 수정하기</button>
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // ============================================
+    // 내역 탭
+    // ============================================
+    function ListTab({entries}) {
+      const [filter, setFilter] = useState("전체");
+      const types = ["전체","수입","고정지출","변동지출","저축/투자"];
+      const filtered = filter==="전체" ? entries : entries.filter(e => e.category_type===filter);
+      const grouped = {};
+      filtered.forEach(e => { if(!grouped[e.date]) grouped[e.date]=[]; grouped[e.date].push(e); });
+
+      return (
+        <div>
+          <div style={{display:"flex",gap:6,padding:"0 2px 12px",overflowX:"auto"}}>
+            {types.map(t => (
+              <button key={t} onClick={() => setFilter(t)} style={{padding:"7px 14px",borderRadius:99,border:"none",fontSize:12,fontWeight:600,cursor:"pointer",whiteSpace:"nowrap",background:filter===t?(t==="전체"?"#10b981":TYPE_COLORS[t]?.bg||"#334155"):"#1e293b",color:filter===t?"#fff":"#94a3b8",transition:"all 0.2s"}}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <div style={{padding:"0 2px"}}>
+            {Object.keys(grouped).length===0 ? (
+              <div style={S.empty}>내역이 없습니다</div>
+            ) : Object.entries(grouped).map(([date, items]) => (
+              <div key={date} style={{marginBottom:16}}>
+                <div style={{fontSize:12,fontWeight:600,color:"#64748b",padding:"8px 4px 4px"}}>{date}</div>
+                {items.map((e,i) => (
+                  <div key={i} className="entry-row" style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"11px 12px",background:"#1e293b",borderRadius:12,marginBottom:6,border:"1px solid #334155"}}>
+                    <div style={{display:"flex",alignItems:"center",gap:10,flex:1,minWidth:0}}>
+                      <div style={{width:38,height:38,borderRadius:10,background:(TYPE_COLORS[e.category_type]?.bg||"#334155")+"18",display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0}}>
+                        {ICONS[e.category]||"·"}
+                      </div>
+                      <div style={{minWidth:0,flex:1}}>
+                        <div style={{fontSize:13,fontWeight:600,color:"#e2e8f0"}}>{e.category}</div>
+                        <div style={{fontSize:11,color:"#64748b",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{e.memo||e.payment||e.category_type}</div>
+                      </div>
+                    </div>
+                    <div style={{textAlign:"right",flexShrink:0}}>
+                      <div style={{fontSize:14,fontWeight:700,color:e.category_type==="수입"?"#10b981":"#f8fafc"}}>
+                        {e.category_type==="수입"?"+":"-"}{e.amount.toLocaleString()}
+                      </div>
+                      <span style={{fontSize:9,padding:"1px 6px",borderRadius:4,background:(TYPE_COLORS[e.category_type]?.bg||"#334155")+"25",color:TYPE_COLORS[e.category_type]?.bg||"#94a3b8",fontWeight:600}}>{e.category_type}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    // ============================================
+    // 통계 탭
+    // ============================================
+    function ChartTab({entries, summary}) {
+      const [mode, setMode] = useState("category");
+      const spend = entries.filter(e => e.category_type!=="수입");
+      const total = spend.reduce((s,e) => s+e.amount, 0);
+
+      // 카테고리별
+      const catMap = {};
+      spend.forEach(e => { catMap[e.category] = (catMap[e.category]||0)+e.amount; });
+      const pieData = Object.entries(catMap).map(([name,value]) => ({name,value})).sort((a,b) => b.value-a.value);
+
+      // 일별
+      const dayMap = {};
+      spend.forEach(e => { dayMap[e.date] = (dayMap[e.date]||0)+e.amount; });
+      const barData = Object.entries(dayMap).map(([date,amount]) => ({date,amount})).sort((a,b) => {
+        const da = parseInt(a.date.split("/")[1])||0;
+        const db = parseInt(b.date.split("/")[1])||0;
+        return da-db;
+      });
+
+      const renderLabel = ({cx,cy,midAngle,outerRadius,name,value}) => {
+        const R = Math.PI/180;
+        const r = outerRadius+26;
+        const x = cx+r*Math.cos(-midAngle*R);
+        const y = cy+r*Math.sin(-midAngle*R);
+        const pct = ((value/total)*100).toFixed(0);
+        if (pct<5) return null;
+        return <text x={x} y={y} fill="#94a3b8" textAnchor={x>cx?"start":"end"} dominantBaseline="central" fontSize={11}>{name} {pct}%</text>;
+      };
+
+      return (
+        <div style={{padding:"0 2px"}}>
+          <div style={{...S.card,textAlign:"center",background:"linear-gradient(135deg,#1e293b,#0f172a)",animation:"slideUp 0.3s ease"}}>
+            <div style={{fontSize:12,color:"#94a3b8",marginBottom:4}}>이번 달 총 지출</div>
+            <div style={{fontSize:28,fontWeight:800,color:"#f8fafc"}}>{total.toLocaleString()}<span style={{fontSize:14,color:"#64748b"}}>원</span></div>
+          </div>
+
+          <div style={{display:"flex",gap:8,marginBottom:16}}>
+            {[{id:"category",l:"카테고리별"},{id:"daily",l:"일별 추이"}].map(c => (
+              <button key={c.id} onClick={() => setMode(c.id)} style={{flex:1,padding:10,borderRadius:10,border:"none",fontSize:13,fontWeight:600,cursor:"pointer",background:mode===c.id?"#10b981":"#1e293b",color:mode===c.id?"#fff":"#94a3b8",transition:"all 0.2s"}}>
+                {c.l}
+              </button>
+            ))}
+          </div>
+
+          {mode==="category" ? (
+            <div>
+              <div style={{...S.card,padding:"16px 0"}}>
+                <ResponsiveContainer width="100%" height={220}>
+                  <PieChart>
+                    <Pie data={pieData} cx="50%" cy="50%" outerRadius={75} innerRadius={38} dataKey="value" label={renderLabel} labelLine={false}>
+                      {pieData.map((_,i) => <Cell key={i} fill={CHART_COLORS[i%CHART_COLORS.length]}/>)}
+                    </Pie>
+                    <Tooltip formatter={v => v.toLocaleString()+"원"} contentStyle={{background:"#1e293b",border:"1px solid #334155",borderRadius:8,color:"#e2e8f0",fontSize:12}}/>
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+              <div style={{marginTop:10}}>
+                {pieData.map((item,i) => (
+                  <div key={item.name} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 14px",background:"#1e293b",borderRadius:10,marginBottom:6,border:"1px solid #334155",animation:`fadeIn ${0.2+i*0.05}s ease`}}>
+                    <div style={{display:"flex",alignItems:"center",gap:10}}>
+                      <div style={{width:10,height:10,borderRadius:3,background:CHART_COLORS[i%CHART_COLORS.length]}}/>
+                      <span style={{fontSize:13,color:"#e2e8f0"}}>{ICONS[item.name]} {item.name}</span>
+                    </div>
+                    <div style={{textAlign:"right"}}>
+                      <span style={{fontSize:14,fontWeight:600,color:"#f8fafc"}}>{item.value.toLocaleString()}원</span>
+                      <span style={{fontSize:11,color:"#64748b",marginLeft:8}}>{((item.value/total)*100).toFixed(1)}%</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div style={S.card}>
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart data={barData}>
+                  <XAxis dataKey="date" tick={{fill:"#94a3b8",fontSize:11}} axisLine={false} tickLine={false}/>
+                  <YAxis tick={{fill:"#64748b",fontSize:10}} axisLine={false} tickLine={false} tickFormatter={v => v>=10000?(v/10000).toFixed(0)+"만":v.toLocaleString()} width={40}/>
+                  <Tooltip formatter={v => v.toLocaleString()+"원"} labelStyle={{color:"#94a3b8"}} contentStyle={{background:"#1e293b",border:"1px solid #334155",borderRadius:8,color:"#e2e8f0",fontSize:12}}/>
+                  <Bar dataKey="amount" radius={[6,6,0,0]}>
+                    {barData.map((_,i) => <Cell key={i} fill={"hsl("+(160+i*18)+",70%,50%)"}/>)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // ============================================
+    // 로딩
+    // ============================================
+    function Spinner() {
+      return (
+        <div style={{display:"flex",justifyContent:"center",padding:40}}>
+          <div style={{width:32,height:32,border:"3px solid #1e293b",borderTop:"3px solid #10b981",borderRadius:"50%",animation:"spin 0.8s linear infinite"}}/>
+        </div>
+      );
+    }
+
+    // ============================================
+    // 공통 스타일
+    // ============================================
+    const S = {
+      wrap: {maxWidth:430,margin:"0 auto",background:"#0f172a",height:"100vh",display:"flex",flexDirection:"column",color:"#e2e8f0",position:"relative",overflow:"hidden"},
+      topBar: {display:"flex",justifyContent:"space-between",alignItems:"center",padding:"14px 20px 8px",background:"#0f172a",zIndex:10,flexShrink:0},
+      content: {flex:1,overflow:"auto",padding:"0 12px 100px"},
+      tabBar: {position:"fixed",bottom:0,left:"50%",transform:"translateX(-50%)",width:"100%",maxWidth:430,display:"flex",justifyContent:"space-around",alignItems:"flex-end",padding:"8px 0 env(safe-area-inset-bottom, 16px)",background:"linear-gradient(to top,#0f172a 85%,transparent)",borderTop:"1px solid #1e293b",zIndex:20},
+      card: {background:"#1e293b",borderRadius:14,padding:16,border:"1px solid #334155",marginBottom:12},
+      backBtn: {width:"100%",padding:"12px",background:"none",border:"1px solid #334155",borderRadius:12,color:"#64748b",fontSize:13,cursor:"pointer",marginTop:10,transition:"all 0.2s"},
+      empty: {display:"flex",justifyContent:"center",alignItems:"center",height:200,color:"#64748b",fontSize:14}
+    };
+
+    // 렌더
+    ReactDOM.render(<App/>, document.getElementById("root"));
+  </script>
+</body>
+</html>
